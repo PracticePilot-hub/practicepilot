@@ -107,6 +107,11 @@ test("cash flow, prior-year and statutory gates are lifted only for management a
     "Vehicles: prior PPE cost/depreciation movements require reconciliation",
     "Vehicles: current PPE cost/depreciation movements require reconciliation",
     "Tax calculation missing",
+    "No tax calculation is saved. The printed computation uses fallback values; complete the supported current/deferred tax reconciliation before finalisation.",
+    "Tax current",
+    "Tax prior",
+    "Tax computation must agree to the tax note. Difference 3.",
+    "Tax workpaper review is pending.",
     "Tax current: supported rate and reconciliation required",
     "Presentation scope is not assessed",
     "Reporting framework is not selected",
@@ -137,7 +142,9 @@ test("flight deck drops cash flow and prior-year cards without dropping the curr
     { id: "sfp-balance", title: "Statement of financial position", message: "Current difference 12." },
     { id: "cash-flow-movement", title: "Cash flow movement", message: "Cash flow movement must agree." },
     { id: "cash-flow-prior-closing", title: "Cash flow prior closing cash", message: "Prior cash." },
-    { id: "tax-calculation-missing", title: "Tax calculation missing", message: "No tax calculation is saved." },
+    { id: "tax-calculation-missing", title: "Tax calculation missing", message: "No tax calculation is saved. The printed computation uses fallback values; complete the supported current/deferred tax reconciliation before finalisation." },
+    { id: "tax-note", title: "Tax computation", message: "Tax computation must agree to the tax note. Difference 3." },
+    { id: "export-required-tax", title: "Tax current", message: "Tax current" },
     { id: "ppe-work-prior-0", title: "Vehicles: prior year asset movements", message: "Opening missing." },
     { id: "ppe-work-current-0", title: "Vehicles: current year asset movements", message: "Unexplained cost movement." },
     { id: "work-movement-notes-1-prior", title: "Land: prior Work schedule", message: "Comparative opening is not supplied; zero is not assumed." },
@@ -240,4 +247,174 @@ test("prior-year work rows stay in an annual financial statements review", () =>
     fileType.rowsForEngagementFileType(rows, fileType.MANAGEMENT_ACCOUNTS).map((row) => row.side),
     ["current"],
   );
+});
+
+test("turning the statement of changes in equity off drops roll-forward blockers only", () => {
+  const blockers = load("app/afs/[engagementId]/print-studio/omitDisabledSectionBlockers.ts");
+  const issues = [
+    { id: "sfp-balance", title: "Statement of financial position", message: "Assets must agree to equity and liabilities. Current difference 12.", target: "sfp" },
+    { id: "sce-equity", title: "Statement of changes in equity", message: "Closing equity must agree to SFP equity. Difference 4.", target: "sce" },
+    { id: "export-required-equity", title: "Unclassified equity movement", message: "Unclassified equity movement", target: "sce" },
+  ];
+  const messages = [
+    "Unclassified equity movement",
+    "sceEquityDifferenceToSfp",
+    "sfpDifference",
+    "Closing equity must agree to SFP equity. Difference 4.",
+  ];
+  const sceOff = { sce: false, sfp: true, soci: true, taxComputation: true, notes: true };
+  assert.deepEqual(blockers.omitDisabledSectionIssues(sceOff, issues).map((issue) => issue.id), ["sfp-balance"]);
+  assert.deepEqual(blockers.omitDisabledSectionMessages(sceOff, messages), ["sfpDifference"]);
+
+  const sceOn = { sce: true, sfp: true, soci: true, notes: false };
+  assert.deepEqual(blockers.omitDisabledSectionIssues(sceOn, issues).map((issue) => issue.id), [
+    "sfp-balance",
+    "sce-equity",
+    "export-required-equity",
+  ]);
+  assert.deepEqual(blockers.omitDisabledSectionMessages(sceOn, messages), messages);
+  assert.deepEqual(blockers.omitDisabledSectionMessages({}, messages), messages);
+});
+
+test("turning tax computation off drops the saved-calculation and reconciliation blockers", () => {
+  const blockers = load("app/afs/[engagementId]/print-studio/omitDisabledSectionBlockers.ts");
+  const longMessage = "No tax calculation is saved. The printed computation uses fallback values; complete the supported current/deferred tax reconciliation before finalisation.";
+  const issues = [
+    { id: "tax-calculation-missing", title: "Tax calculation missing", message: longMessage, target: "afs-tax" },
+    { id: "tax-note", title: "Tax computation", message: "Tax computation must agree to the tax note. Difference 3.", target: "afs-tax" },
+    { id: "sfp-balance", title: "Statement of financial position", message: "Current difference 1.", target: "sfp" },
+    { id: "note-taxation", title: "Note: Taxation", message: "Note total must agree to mapped balance.", target: "note-taxation" },
+  ];
+  const messages = [
+    longMessage,
+    "Tax calculation missing",
+    "Tax current",
+    "Tax prior",
+    "Tax current: supported rate and reconciliation required",
+    "Tax workpaper review is pending.",
+    "Taxation: Current and deferred tax components; Tax reconciliation",
+    "sfpDifference",
+  ];
+  const taxOff = { taxComputation: false, notes: true, notesTaxation: true, sce: true, sfp: true };
+  assert.deepEqual(blockers.omitDisabledSectionIssues(taxOff, issues).map((issue) => issue.id), [
+    "sfp-balance",
+    "note-taxation",
+  ]);
+  assert.deepEqual(blockers.omitDisabledSectionMessages(taxOff, messages), [
+    "Taxation: Current and deferred tax components; Tax reconciliation",
+    "sfpDifference",
+  ]);
+
+  const taxOn = { taxComputation: true, notes: true, notesTaxation: true, sce: true };
+  assert.equal(blockers.omitDisabledSectionIssues(taxOn, issues).length, issues.length);
+  assert.deepEqual(blockers.omitDisabledSectionMessages(taxOn, messages), messages);
+});
+
+test("turning cash flow or comprehensive income off drops only those statement blockers", () => {
+  const blockers = load("app/afs/[engagementId]/print-studio/omitDisabledSectionBlockers.ts");
+  const messages = [
+    "Cash flow movement differs from the balance sheet: difference R10.00",
+    "Current-year closing cash differs from the balance sheet: difference R1.00",
+    "Prior-year direct and indirect cash flows differ: difference R1.00",
+    "Review calculated cash movements in Cash Flow Work",
+    "Classify Foreign exchange as recyclable or non-recyclable in OCI Work.",
+    "Capture the NCI profitCurrent allocation, including an explicit zero, in NCI Work.",
+    "sfpDifference",
+    "Unclassified equity movement",
+  ];
+  assert.deepEqual(blockers.omitDisabledSectionMessages({ cashFlow: false, soci: false, sce: true }, messages), [
+    "sfpDifference",
+    "Unclassified equity movement",
+  ]);
+  assert.deepEqual(blockers.omitDisabledSectionIssues({ cashFlow: false }, [
+    { id: "cash-flow-movement", title: "Cash flow movement", message: "Cash flow movement must agree.", target: "cash-flow" },
+    { id: "automatic-cash-review", title: "Review calculated cash movements", message: "Interest, tax or net loan cash movements were calculated from the mapped balances.", target: "cash-flow-work" },
+    { id: "sfp-balance", title: "Statement of financial position", message: "Current difference 1.", target: "sfp" },
+  ]).map((issue) => issue.id), ["sfp-balance"]);
+  assert.equal(blockers.omitDisabledSectionMessages({ cashFlow: true, soci: true, sce: true }, messages).length, messages.length);
+});
+
+test("a balanced management accounts pack with the statutory sections off has no export blockers", () => {
+  const blockers = load("app/afs/[engagementId]/print-studio/omitDisabledSectionBlockers.ts");
+  const ready = load("app/afs/[engagementId]/print-studio/afsExportReadiness.ts").buildExportReadiness;
+  const longMessage = "No tax calculation is saved. The printed computation uses fallback values; complete the supported current/deferred tax reconciliation before finalisation.";
+  const pack = {
+    coverPage: true,
+    index: true,
+    generalInformation: true,
+    sfp: true,
+    soci: true,
+    detailedIncomeStatement: true,
+    sce: false,
+    cashFlow: false,
+    notes: false,
+    accountingPolicies: false,
+    directorsResponsibilities: false,
+    directorsReport: false,
+    compilerReport: false,
+    taxComputation: false,
+    hideComparativeFigures: true,
+  };
+  const readiness = ready(
+    [
+      { id: "tax-calculation-missing", severity: "critical", title: "Tax calculation missing", message: longMessage, target: "afs-tax" },
+      { id: "sce-equity", severity: "critical", title: "Statement of changes in equity", message: "Closing equity must agree to SFP equity. Difference 4.", target: "sce" },
+      { id: "cash-flow-movement", severity: "critical", title: "Cash flow movement", message: "Cash flow movement must agree to the SFP cash movement.", target: "cash-flow" },
+      { id: "related-party-0", severity: "caution", title: "Related parties", message: "Assess key-management compensation and management-entity service fees.", target: "notes" },
+    ],
+    [
+      "Unclassified equity movement",
+      "sceEquityDifferenceToSfp",
+      "Tax current",
+      "Tax prior",
+      "Cash flow movement differs from the balance sheet: difference R10.00",
+      "sfpDifference",
+    ],
+    [
+      "Tax calculation missing",
+      longMessage,
+      "Tax current: supported rate and reconciliation required",
+      "Tax workpaper review is pending.",
+      "Presentation scope is not assessed",
+      "Reporting framework is not selected",
+      "Record the going-concern assessment outcome; a separate note is required only where the assessment identifies a disclosure requirement.",
+      "Assess and record the parent / ultimate controlling party, including where there were no transactions.",
+      "Furniture and fittings PPE movement",
+      "Property, plant and equipment: Measurement by class",
+    ],
+  );
+  const gate = (fileTypeValue, options) => ({
+    flight: blockers.omitDisabledSectionIssues(
+      options,
+      fileType.omitManagementAccountsFlightDeckIssues(fileTypeValue, readiness.flightDeckIssues),
+    ).map((issue) => issue.message),
+    arithmetic: blockers.omitDisabledSectionMessages(
+      options,
+      fileType.omitManagementAccountsBlockers(fileTypeValue, readiness.arithmeticIssues),
+    ),
+    finalisation: blockers.omitDisabledSectionMessages(
+      options,
+      fileType.omitManagementAccountsBlockers(fileTypeValue, readiness.finalisationIssues),
+    ),
+  });
+
+  const opened = gate(fileType.MANAGEMENT_ACCOUNTS, pack);
+  assert.equal(opened.flight.join("\n"), "sfpDifference");
+  assert.equal(opened.arithmetic.join("\n"), "sfpDifference");
+  assert.equal(opened.finalisation.join("\n"), "sfpDifference");
+
+  const annualOn = gate(fileType.ANNUAL_FINANCIAL_STATEMENTS, {
+    ...pack,
+    sce: true,
+    cashFlow: true,
+    notes: true,
+    notesPropertyPlantEquipment: true,
+    accountingPolicies: true,
+    taxComputation: true,
+    soci: true,
+  });
+  for (const message of ["Unclassified equity movement", longMessage, "Tax current", "Cash flow movement differs from the balance sheet: difference R10.00"]) {
+    assert.equal(annualOn.arithmetic.includes(message) || annualOn.finalisation.includes(message), true, message);
+  }
+  assert.equal(annualOn.finalisation.includes("Presentation scope is not assessed"), true);
 });
