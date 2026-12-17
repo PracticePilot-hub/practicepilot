@@ -127,6 +127,8 @@ type Props = {
   entityType: string | null;
   financialYearEnd: string;
   preparedBy: string | null;
+  fileType?: string | null;
+  singlePeriod?: boolean;
   onSaved?: (payload: {
     setup: ClientSetup;
     engagement?: {
@@ -383,8 +385,14 @@ export default function ClientSetupPanel({
   entityType,
   financialYearEnd,
   preparedBy,
+  fileType,
+  singlePeriod = false,
   onSaved,
 }: Props) {
+  function priorHeading(yearEnd: string, saved?: string | null) {
+    if (singlePeriod) return String(saved || "");
+    return makePriorPeriodHeading(yearEnd);
+  }
   const [setup, setSetup] = useState<ClientSetup>({
     ...blankSetup,
     registered_name: clientName,
@@ -394,7 +402,7 @@ export default function ClientSetupPanel({
     practitioner_name: preparedBy || "",
     financial_year_end: financialYearEnd || "",
     current_period_heading: makeCurrentPeriodHeading(financialYearEnd),
-    prior_period_heading: makePriorPeriodHeading(financialYearEnd),
+    prior_period_heading: priorHeading(financialYearEnd),
   });
 
   const [people, setPeople] = useState<ClientPerson[]>([]);
@@ -429,14 +437,14 @@ export default function ClientSetupPanel({
           ifrs_smes_edition: data.setup.ifrs_smes_edition || defaultSmesEdition(String(data.setup.reporting_period_start || "")),
           financial_year_end: savedYearEnd,
           current_period_heading: makeCurrentPeriodHeading(savedYearEnd),
-          prior_period_heading: makePriorPeriodHeading(savedYearEnd),
+          prior_period_heading: priorHeading(savedYearEnd, data.setup.prior_period_heading),
         });
       } else {
         setSetup((current) => ({
           ...current,
           financial_year_end: financialYearEnd || "",
           current_period_heading: makeCurrentPeriodHeading(financialYearEnd),
-          prior_period_heading: makePriorPeriodHeading(financialYearEnd),
+          prior_period_heading: priorHeading(financialYearEnd),
         }));
       }
 
@@ -491,7 +499,7 @@ export default function ClientSetupPanel({
           earlyAdoptionConfirmed: Boolean(setup.ifrs_smes_early_adoption_confirmed),
           transitionAssessmentCompleted: Boolean(setup.ifrs_smes_transition_assessment_completed),
           comparativesAssessed: Boolean(setup.ifrs_smes_comparatives_assessed),
-        });
+        }, { requireComparatives: fileType !== "Management Accounts" });
         if (!selection.valid) {
           throw new Error(selection.blockers.join("\n"));
         }
@@ -501,7 +509,7 @@ export default function ClientSetupPanel({
         ...setup,
         financial_year_end: masterYearEnd,
         current_period_heading: makeCurrentPeriodHeading(masterYearEnd),
-        prior_period_heading: makePriorPeriodHeading(masterYearEnd),
+        prior_period_heading: priorHeading(masterYearEnd, setup.prior_period_heading),
       };
 
       const res = await fetch(`/api/afs/engagements/${engagementId}/client-setup`, {
@@ -536,7 +544,7 @@ export default function ClientSetupPanel({
         ...data.setup,
         financial_year_end: savedYearEnd,
         current_period_heading: makeCurrentPeriodHeading(savedYearEnd),
-        prior_period_heading: makePriorPeriodHeading(savedYearEnd),
+        prior_period_heading: priorHeading(savedYearEnd, data.setup?.prior_period_heading),
       };
 
       setSetup(savedSetup);
@@ -775,7 +783,10 @@ export default function ClientSetupPanel({
 
       if (field === "financial_year_end") {
         next.current_period_heading = makeCurrentPeriodHeading(String(value || ""));
-        next.prior_period_heading = makePriorPeriodHeading(String(value || ""));
+        next.prior_period_heading = priorHeading(
+          String(value || ""),
+          singlePeriod ? "" : undefined,
+        );
       }
 
       if (field === "ifrs_smes_edition" && value !== current.ifrs_smes_edition) {
@@ -1766,11 +1777,16 @@ export default function ClientSetupPanel({
           <div style={styles.automaticField}>
             <input
               style={{ ...styles.input, background: "#f8fafc" }}
-              value={makePriorPeriodHeading(String(setup.financial_year_end || ""))}
+              value={priorHeading(
+                String(setup.financial_year_end || ""),
+                setup.prior_period_heading,
+              )}
               readOnly
             />
             <span style={styles.fieldHelp}>
-              Automatic comparative date from Financial year end.
+              {singlePeriod
+                ? "Not used. A new management accounts file has one current period and no prior-year figures."
+                : "Automatic comparative date from Financial year end."}
             </span>
           </div>
         </Field>

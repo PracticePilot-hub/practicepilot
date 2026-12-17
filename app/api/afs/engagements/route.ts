@@ -2,6 +2,12 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServer } from "../lib/supabaseServer";
+import {
+  isManagementAccounts,
+  managementAccountsPackOptions,
+  managementAccountsSectionApplicability,
+  normaliseEngagementFileType,
+} from "@/app/afs/engagementFileType";
 
 function cleanText(value: unknown) {
   return String(value ?? "").trim();
@@ -134,7 +140,7 @@ async function getFlightControlReadiness(
 ) {
   const { data: engagement, error: engagementError } = await supabase
     .from("afs_engagements")
-    .select("id,organisation_id,status")
+    .select("id,organisation_id,status,file_type")
     .eq("id", engagementId)
     .single();
 
@@ -303,8 +309,10 @@ async function getFlightControlReadiness(
     const applicabilityRow: any =
       applicabilityBySection.get(section.key) || null;
 
-    const applicability = (
-      applicabilityRow?.applicability || section.defaultApplicability
+    const applicability = managementAccountsSectionApplicability(
+      section.key,
+      applicabilityRow?.applicability || section.defaultApplicability,
+      engagement?.file_type,
     ) as Applicability;
 
     const points = pointsBySection.get(section.key) || {
@@ -800,6 +808,7 @@ export async function POST(req: NextRequest) {
     const preparedBy = cleanText(body.preparedBy);
     const reviewedBy = cleanText(body.reviewedBy);
     const notes = cleanText(body.notes);
+    const fileType = normaliseEngagementFileType(body.fileType);
 
     const clientId = cleanText(body.clientId ?? body.crmClientId);
 
@@ -1021,6 +1030,7 @@ export async function POST(req: NextRequest) {
         notes: notes || null,
         organisation_id: finalOrganisationId,
         firm_client_name: finalFirmClientName,
+        file_type: fileType,
         afs_methodology_version: methodology.version,
         afs_methodology_snapshot: methodology.snapshot,
         afs_methodology_locked_at: methodology.lockedAt,
@@ -1070,6 +1080,32 @@ export async function POST(req: NextRequest) {
       throw new Error(
         `AFS engagement was not created because billing registration failed: ${billingEventError.message}`
       );
+    }
+
+    if (isManagementAccounts(fileType)) {
+      const { error: printSettingsError } = await supabase
+        .from("afs_print_studio_settings")
+        .insert({
+          engagement_id: data.id,
+          report_options: managementAccountsPackOptions(
+            {},
+            { hideComparatives: true },
+          ),
+          directors_report_texts: {},
+          accounting_policy_texts: {},
+          note_texts: {},
+          statement_overrides: {},
+          structured_notes_state: {},
+        });
+
+      if (printSettingsError) {
+        await supabase.from("afs_billing_events").delete().eq("engagement_id", data.id);
+        await supabase.from("afs_engagements").delete().eq("id", data.id);
+        createdEngagementId = null;
+        throw new Error(
+          `AFS engagement was not created because management accounts settings could not be saved: ${printSettingsError.message}`,
+        );
+      }
     }
 
     /*

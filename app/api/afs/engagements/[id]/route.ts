@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveHistoricalMappings } from "../../../../afs/[engagementId]/historicalTbImport";
 import { getSupabaseServer } from "../../lib/supabaseServer";
+import { managementAccountsSectionApplicability } from "@/app/afs/engagementFileType";
 
 async function getIdFromContext(context: any) {
   const params = await context?.params;
@@ -47,7 +48,7 @@ async function getFlightControlReadiness(
 ) {
   const { data: engagement, error: engagementError } = await supabase
     .from("afs_engagements")
-    .select("id,organisation_id,status")
+    .select("id,organisation_id,status,file_type")
     .eq("id", engagementId)
     .single();
 
@@ -216,8 +217,10 @@ async function getFlightControlReadiness(
     const applicabilityRow: any =
       applicabilityBySection.get(section.key) || null;
 
-    const applicability = (
-      applicabilityRow?.applicability || section.defaultApplicability
+    const applicability = managementAccountsSectionApplicability(
+      section.key,
+      applicabilityRow?.applicability || section.defaultApplicability,
+      engagement?.file_type,
     ) as Applicability;
 
     const points = pointsBySection.get(section.key) || {

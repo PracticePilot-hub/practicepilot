@@ -26,6 +26,7 @@ type AFSEngagement = {
   prepared_by: string | null;
   reviewed_by: string | null;
   notes: string | null;
+  file_type?: string | null;
   created_at: string;
   organisation_id?: string | null;
   firm_client_name?: string | null;
@@ -207,6 +208,8 @@ export default function AFSPage() {
     useState<NextFlightFileType>("Annual Financial Statements");
 
   const [clientName, setClientName] = useState("");
+  const [newEngagementFileType, setNewEngagementFileType] =
+    useState<NextFlightFileType>("Annual Financial Statements");
   const [entityType, setEntityType] = useState("Company");
   const [financialYearEnd, setFinancialYearEnd] = useState("");
   const [preparedBy, setPreparedBy] = useState("");
@@ -508,6 +511,7 @@ export default function AFSPage() {
           notes,
           organisationId: selectedOrganisationId,
           firmClientName: firmClient?.name || null,
+          fileType: newEngagementFileType,
         }),
       });
 
@@ -520,6 +524,7 @@ export default function AFSPage() {
       }
 
       setClientName("");
+      setNewEngagementFileType("Annual Financial Statements");
       setEntityType("Company");
       setFinancialYearEnd("");
       setPreparedBy("");
@@ -999,6 +1004,37 @@ export default function AFSPage() {
             </label>
 
             <label style={styles.labelBlock}>
+              File type
+              <select
+                style={styles.input}
+                value={newEngagementFileType}
+                onChange={(event) =>
+                  setNewEngagementFileType(
+                    event.target.value as NextFlightFileType,
+                  )
+                }
+                disabled={saving}
+              >
+                <option value="Annual Financial Statements">
+                  Annual Financial Statements
+                </option>
+                <option value="Management Accounts">
+                  Management Accounts
+                </option>
+              </select>
+            </label>
+
+            {newEngagementFileType === "Management Accounts" ? (
+              <div style={styles.infoBox}>
+                <strong>Current period only</strong>
+                <span>
+                  A new management accounts file has no prior-year figures
+                  and does not include a cash flow statement.
+                </span>
+              </div>
+            ) : null}
+
+            <label style={styles.labelBlock}>
               Entity type
               <select
                 style={styles.input}
@@ -1252,6 +1288,11 @@ export default function AFSPage() {
                     <tr key={engagement.id}>
                       <td style={styles.tdStrong}>
                         {engagement.client_name}
+                        {engagement.file_type === "Management Accounts" ? (
+                          <div style={{ fontSize: 11, fontWeight: 600, color: "#475569" }}>
+                            Management Accounts
+                          </div>
+                        ) : null}
                       </td>
 
                       <td style={{ ...styles.td, whiteSpace: "nowrap" }}>

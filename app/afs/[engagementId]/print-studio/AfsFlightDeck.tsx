@@ -44,10 +44,12 @@ function issueSeverity(diff: number): AfsFlightDeckIssueSeverity {
 }
 
 export function buildAfsFlightDeckIssuesFromEngine(
-  engine: any
+  engine: any,
+  options?: { managementAccounts?: boolean },
 ): AfsFlightDeckIssue[] {
   const issues: AfsFlightDeckIssue[] = [];
   const checks = engine?.checks ?? {};
+  const managementAccounts = Boolean(options?.managementAccounts);
 
   const sfpDiffCurrent = toAmount(
     checks?.sfpDifference ??
@@ -67,17 +69,22 @@ export function buildAfsFlightDeckIssuesFromEngine(
       )
   );
 
-  if (Math.abs(sfpDiffCurrent) > 0 || Math.abs(sfpDiffPrior) > 0) {
+  if (Math.abs(sfpDiffCurrent) > 0 || (!managementAccounts && Math.abs(sfpDiffPrior) > 0)) {
     issues.push({
       id: "sfp-balance",
       severity:
-        Math.abs(sfpDiffCurrent) > 1 || Math.abs(sfpDiffPrior) > 1
+        Math.abs(sfpDiffCurrent) > 1 ||
+        (!managementAccounts && Math.abs(sfpDiffPrior) > 1)
           ? "critical"
           : "caution",
       title: "Statement of financial position",
-      message: `Assets must agree to equity and liabilities. Current difference ${amount(
-        sfpDiffCurrent
-      )}; prior difference ${amount(sfpDiffPrior)}.`,
+      message: managementAccounts
+        ? `Assets must agree to equity and liabilities. Current difference ${amount(
+            sfpDiffCurrent
+          )}.`
+        : `Assets must agree to equity and liabilities. Current difference ${amount(
+            sfpDiffCurrent
+          )}; prior difference ${amount(sfpDiffPrior)}.`,
       target: "sfp",
       targetLabel: "SFP",
     });
@@ -107,7 +114,7 @@ export function buildAfsFlightDeckIssuesFromEngine(
       safeDiff(checks?.cashMovementFromCashFlow, checks?.cashMovementFromSfp)
   );
 
-  if (Math.abs(cashMovementDiff) > 0) {
+  if (!managementAccounts && Math.abs(cashMovementDiff) > 0) {
     issues.push({
       id: "cash-flow-movement",
       severity: issueSeverity(cashMovementDiff),
@@ -124,7 +131,7 @@ export function buildAfsFlightDeckIssuesFromEngine(
 
   const cashClosingDiff = toAmount(checks?.cashFlowClosingDifference ?? 0);
 
-  if (Math.abs(cashClosingDiff) > 0) {
+  if (!managementAccounts && Math.abs(cashClosingDiff) > 0) {
     issues.push({
       id: "cash-flow-closing",
       severity: issueSeverity(cashClosingDiff),
@@ -143,7 +150,7 @@ export function buildAfsFlightDeckIssuesFromEngine(
     checks?.cashFlowPriorClosingDifference ?? 0
   );
 
-  if (Math.abs(cashPriorClosingDiff) > 0) {
+  if (!managementAccounts && Math.abs(cashPriorClosingDiff) > 0) {
     issues.push({
       id: "cash-flow-prior-closing",
       severity: issueSeverity(cashPriorClosingDiff),
@@ -163,7 +170,7 @@ export function buildAfsFlightDeckIssuesFromEngine(
     checks?.taxNoteTaxExpense
   );
 
-  if (Math.abs(taxDiff) > 0) {
+  if (!managementAccounts && Math.abs(taxDiff) > 0) {
     issues.push({
       id: "tax-note",
       severity: issueSeverity(taxDiff),
@@ -189,7 +196,7 @@ export function buildAfsFlightDeckIssuesFromEngine(
       note?.mappedPrior ?? note?.priorMapped
     );
 
-    if (Math.abs(currentDiff) > 0 || Math.abs(priorDiff) > 0) {
+    if (Math.abs(currentDiff) > 0 || (!managementAccounts && Math.abs(priorDiff) > 0)) {
       issues.push({
         id: `note-${key}`,
         severity:

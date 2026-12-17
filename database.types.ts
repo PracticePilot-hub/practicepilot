@@ -803,6 +803,7 @@ export type Database = {
           client_name: string
           created_at: string
           entity_type: string | null
+          file_type: string
           financial_year_end: string
           firm_client_name: string | null
           id: string
@@ -818,6 +819,7 @@ export type Database = {
           client_name: string
           created_at?: string
           entity_type?: string | null
+          file_type?: string
           financial_year_end: string
           firm_client_name?: string | null
           id?: string
@@ -833,6 +835,7 @@ export type Database = {
           client_name?: string
           created_at?: string
           entity_type?: string | null
+          file_type?: string
           financial_year_end?: string
           firm_client_name?: string | null
           id?: string

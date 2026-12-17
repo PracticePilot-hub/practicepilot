@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServer } from "../../../lib/supabaseServer";
 import { validateFrameworkSelection, defaultSmesEdition, type SmesEdition } from "@/app/afs/afsFrameworkEdition";
+import { isManagementAccounts } from "@/app/afs/engagementFileType";
 
 async function getIdFromContext(context: any) {
   const params = await context?.params;
@@ -193,6 +194,9 @@ export async function PATCH(req: NextRequest, context: any) {
     const reportingPeriodStart = dateOrNull(body.reporting_period_start);
     const reportingPeriodEnd = dateOrNull(body.financial_year_end) || existingEngagement?.financial_year_end || null;
     const entityTypeForValidation = clean(body.entity_type) || existingEngagement?.entity_type || "";
+    const managementAccounts = isManagementAccounts(existingEngagement?.file_type);
+    const singlePeriodManagementAccounts =
+      managementAccounts && !String(existingEngagement?.rollover_source_engagement_id || "").trim();
 
     if (!reportingPeriodStart) {
       return NextResponse.json(
@@ -252,7 +256,7 @@ export async function PATCH(req: NextRequest, context: any) {
         earlyAdoptionConfirmed: adoptionConfirmed,
         transitionAssessmentCompleted: transitionConfirmed,
         comparativesAssessed: comparativesConfirmed,
-      });
+      }, { requireComparatives: !managementAccounts });
       if (!checked.valid) {
         return NextResponse.json({ error: checked.blockers.join(" "), blockers: checked.blockers }, { status: 400 });
       }
@@ -355,7 +359,9 @@ export async function PATCH(req: NextRequest, context: any) {
       shareholder_note: clean(body.shareholder_note),
 
       current_period_heading: clean(body.current_period_heading),
-      prior_period_heading: clean(body.prior_period_heading),
+      prior_period_heading: singlePeriodManagementAccounts
+        ? ""
+        : clean(body.prior_period_heading),
 
       updated_at: new Date().toISOString(),
     };

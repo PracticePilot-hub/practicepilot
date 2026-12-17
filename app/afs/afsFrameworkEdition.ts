@@ -30,7 +30,10 @@ function validDate(value: string): boolean {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
-export function validateFrameworkSelection(x: AfsFrameworkSelection): FrameworkValidation {
+export function validateFrameworkSelection(
+  x: AfsFrameworkSelection,
+  options?: { requireComparatives?: boolean },
+): FrameworkValidation {
   const blockers: string[] = [];
   if (!validDate(x.periodStart)) blockers.push("A valid reporting-period start date is required.");
   if (x.framework === "full_ifrs") {
@@ -45,7 +48,13 @@ export function validateFrameworkSelection(x: AfsFrameworkSelection): FrameworkV
   if (earlyAdoption && !x.earlyAdoptionConfirmed) blockers.push("Confirm the entity's election to early apply the complete 2025 Third Edition.");
   const needsTransitionAssessment = x.smesEdition === "2025";
   if (needsTransitionAssessment && !x.transitionAssessmentCompleted) blockers.push("Complete Appendix A transition assessment (including relevant exceptions and exemptions).");
-  if (needsTransitionAssessment && !x.comparativesAssessed) blockers.push("Review comparative information and any required retrospective adjustments.");
+  if (
+    needsTransitionAssessment &&
+    options?.requireComparatives !== false &&
+    !x.comparativesAssessed
+  ) {
+    blockers.push("Review comparative information and any required retrospective adjustments.");
+  }
   return {
     valid: blockers.length === 0,
     blockers,
