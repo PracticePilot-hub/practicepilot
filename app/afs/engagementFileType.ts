@@ -1,7 +1,7 @@
 /**
  * PracticePilot file type shared by Next Flight rollover and a fresh engagement.
  * Annual financial statements stay the default. Management accounts use the same
- * workflow without the statutory AFS pack, cash flow statement, or prior-year gates.
+ * workflow, start with cash flow off, and ignore cash-flow and prior-year gates.
  */
 
 export const ANNUAL_FINANCIAL_STATEMENTS = "Annual Financial Statements";
@@ -46,8 +46,8 @@ export function engagementHasPriorYearFigures(input: {
 }
 
 /**
- * Sections that are statutory AFS outputs. Seeded off for a management-accounts
- * pack. Cash flow stays off even if a later save turns the other sections back on.
+ * Sections seeded off when a management-accounts file is created or rolled.
+ * Cash flow starts off. A later toggle is left as the user set it.
  */
 export const MANAGEMENT_ACCOUNTS_PACK_DEFAULTS = {
   cashFlow: false,
@@ -69,15 +69,13 @@ export function managementAccountsPackOptions<T extends Record<string, unknown>>
   };
 }
 
-/** Cash-flow statement and a missing comparative column cannot be switched back on. */
+/** A single-period file keeps the comparative column hidden. Cash flow stays user-controlled. */
 export function lockManagementAccountsReportOptions<T extends Record<string, unknown>>(
   options: T,
   config: { hideComparatives: boolean },
 ): T {
   return {
     ...options,
-    cashFlow: false,
-    notesCashUsedInOperations: false,
     ...(config.hideComparatives ? { hideComparativeFigures: true } : {}),
   };
 }

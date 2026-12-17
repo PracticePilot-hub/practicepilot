@@ -1,6 +1,12 @@
 "use client";
 import { statementArithmeticIssues } from "../afsExportReadiness";
 import {
+  includedMovementReviews,
+  includedPpeReviews,
+  omitDisabledSectionIssues,
+  omitDisabledSectionMessages,
+} from "../omitDisabledSectionBlockers";
+import {
   engagementHasPriorYearFigures,
   isManagementAccounts,
   lockManagementAccountsReportOptions,
@@ -2009,7 +2015,6 @@ export default function AfsPrintStudioPage() {
       lines: trialBalanceLines,
       rolloverSourceEngagementId: engagement?.rollover_source_engagement_id,
     });
-    if (managementAccounts && (key === "cashFlow" || key === "notesCashUsedInOperations")) return;
     if (singlePeriod && key === "hideComparativeFigures" && !checked) return;
     setReportOptions((current) => {
       const next = {
@@ -2047,13 +2052,7 @@ export default function AfsPrintStudioPage() {
     option("sfp", "Statement of financial position", "Show SFP."),
     option("soci", "Statement of comprehensive income", "Show comprehensive income."),
     option("sce", "Statement of changes in equity", "Show statement of changes in equity."),
-    option(
-      "cashFlow",
-      "Cash flow",
-      isManagementAccounts(engagement?.file_type)
-        ? "Management accounts do not include a cash flow statement."
-        : "Show cash flow statement.",
-    ),
+    option("cashFlow", "Cash flow", "Show cash flow statement."),
     option("accountingPolicies", "Accounting policies", "Show accounting policies."),
     option("notes", "Notes", "Show notes to the financial statements."),
     option("detailedIncomeStatement", "Detailed income statement", "Show detailed income statement."),
@@ -2765,7 +2764,7 @@ const flightDeckIssues = useMemo(() => {
   });
   const context = standardsContext(clientSetup);
   for(const item of blankWordingReviews([...noteSections,...accountingPolicySections.filter(p=>POLICY_DISCLOSURE_KEYS.includes(p.key))],reportOptions,effectiveStructuredNotesState,context)) issues.push({id:`own-wording-blank-${item.key}`,severity:"caution",title:`${item.title}: own wording left blank`,message:`The preparer chose own wording and left these text areas blank: ${item.fields.join("; ")}. They will not print. Review reminder only.`,target:`${item.key.startsWith("policy")?"policy":"note"}:${item.key}`,targetLabel:"Review wording"});
-  for (const row of rowsForEngagementFileType(reviewAllMovementNotes(trialBalanceLines,statementEngine.noteData,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type)) {
+  for (const row of includedMovementReviews(reportOptions, rowsForEngagementFileType(reviewAllMovementNotes(trialBalanceLines,statementEngine.noteData,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type))) {
     if (row.difference === null || Math.abs(row.difference) > 0.005 || row.openingConflict || row.invalid) issues.push({id:`work-movement-${row.sectionKey}-${row.id}-${row.side}`,severity:"caution",title:`${row.label}: ${row.side} Work schedule`,message: row.invalid ? "Invalid amount in the movement schedule." : row.difference === null ? "Comparative opening is not supplied; zero is not assumed." : `Closing balance less opening and recorded changes leaves an unexplained difference of ${row.difference.toLocaleString("en-ZA")}.${row.openingConflict ? " The saved opening also conflicts with the source history." : ""} Classify only from supporting evidence.`,target:"notes",targetLabel:"Work schedules"});
   }
 
@@ -2782,17 +2781,17 @@ const flightDeckIssues = useMemo(() => {
     renderedSfpBalanceDifference.current !== 0 ||
     renderedSfpBalanceDifference.prior !== 0
   ) {
-    return issues;
+    return omitDisabledSectionIssues(reportOptions, issues);
   }
 
-  return issues.filter((issue: any) => {
+  return omitDisabledSectionIssues(reportOptions, issues.filter((issue: any) => {
     const issueText = JSON.stringify(issue || {}).toLowerCase();
     const isStatementOfFinancialPositionIssue =
       issueText.includes("statement of financial position") ||
       issueText.includes('"sfp"');
 
     return !isStatementOfFinancialPositionIssue;
-  });
+  }));
 }, [statementEngine, renderedSfpBalanceDifference, clientSetup, trialBalanceLines, reportOptions, effectiveStructuredNotesState, comparativeHistory, engagement?.file_type]);
 
   function consolidateDetailedIncomeRows(rows: AfsStatementRow[]) {
@@ -5037,8 +5036,8 @@ return Math.max(
       sections={sections}
       onSectionChange={goToSection}
       exportDisabled={false}
-      arithmeticIssues={omitManagementAccountsBlockers(engagement?.file_type, [...comprehensivePresentationIssues(trialBalanceLines,effectiveStructuredNotesState),...equityMovementIssues(buildEquityMovementTable(statementEngine,comparativeHistory,effectiveStructuredNotesState.equityTransactions||[],effectiveStructuredNotesState.comprehensiveIncomeAttribution||{},effectiveStatementOverrides)),...statementArithmeticIssues(statementEngine.checks), ...rowsForEngagementFileType(reviewPpeNote(trialBalanceLines,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type).map(row=>row.label+" PPE movement"), ...rowsForEngagementFileType(reviewAllMovementNotes(trialBalanceLines,statementEngine.noteData,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type).filter(row=>row.difference===null || Math.abs(row.difference)>0.005 || row.openingConflict || row.invalid).map(row=>row.label+" movement"), ...finalTaxReconciliationReviews(statementEngine.noteData,effectiveStructuredNotesState,clientSetup,taxCalculation,priorTaxCalculation,trialBalanceLines,effectiveStructuredNotesState.presentationReview?.scope==="consolidated").filter(row=>row.difference===null || Math.abs(row.difference)>0.005 || row.invalid).map(row=>"Tax "+row.side)])}
-      finalisationIssues={omitManagementAccountsBlockers(engagement?.file_type, [...taxAfsIssues(taxCalculation,priorTaxCalculation,trialBalanceLines,effectiveStructuredNotesState.presentationReview?.scope==="consolidated"),...noteDisclosureIssues([...noteSections,...accountingPolicySections.filter(p=>POLICY_DISCLOSURE_KEYS.includes(p.key))],reportOptions,effectiveStructuredNotesState,standardsContext(clientSetup),trialBalanceLines,ppeDisclosureFields(trialBalanceLines,effectiveStructuredNotesState,comparativeHistory)).map(item=>`${item.title}: ${item.missing.join("; ")}`), ...flightDeckIssues.filter(item=>item.severity === "critical").map(item=>item.title), ...finalTaxReconciliationReviews(statementEngine.noteData,effectiveStructuredNotesState,clientSetup,taxCalculation,priorTaxCalculation,trialBalanceLines,effectiveStructuredNotesState.presentationReview?.scope==="consolidated").filter(row=>row.difference===null || Math.abs(row.difference)>0.005 || row.invalid || row.rateAssumed).map(row=>`Tax ${row.side}: supported rate and reconciliation required`), ...rowsForEngagementFileType(reviewPpeNote(trialBalanceLines,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type).map(row=>`${row.label}: ${row.side} PPE cost/depreciation movements require reconciliation`), ...rowsForEngagementFileType(reviewAllMovementNotes(trialBalanceLines,statementEngine.noteData,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type).filter(row=>row.difference === null || Math.abs(row.difference)>0.005 || row.openingConflict || row.invalid).map(row=>`${row.label}: ${row.side} movement does not reconcile`), ...relatedPartyReviewIssues(effectiveStructuredNotesState,trialBalanceLines,standardsContext(clientSetup).framework === "full"?"full":"smes"), ...(!effectiveStructuredNotesState.presentationReview?.scope?["Presentation scope is not assessed"]:[]), ...(standardsContext(clientSetup).framework === "unknown"?["Reporting framework is not selected"]:[]), ...(trialBalanceLines.some(line=>String(line.mapping_code||"").split(".")[0] === "830" && (Number(line.current_year_balance||0)!==0 || Number(line.prior_year_balance||0)!==0)) && effectiveStructuredNotesState.presentationReview?.scope !== "consolidated"?["NCI mapping requires supported consolidated scope or correction"]:[])])}
+      arithmeticIssues={omitDisabledSectionMessages(reportOptions, omitManagementAccountsBlockers(engagement?.file_type, [...comprehensivePresentationIssues(trialBalanceLines,effectiveStructuredNotesState),...equityMovementIssues(buildEquityMovementTable(statementEngine,comparativeHistory,effectiveStructuredNotesState.equityTransactions||[],effectiveStructuredNotesState.comprehensiveIncomeAttribution||{},effectiveStatementOverrides)),...statementArithmeticIssues(statementEngine.checks), ...includedPpeReviews(reportOptions, rowsForEngagementFileType(reviewPpeNote(trialBalanceLines,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type)).map(row=>row.label+" PPE movement"), ...includedMovementReviews(reportOptions, rowsForEngagementFileType(reviewAllMovementNotes(trialBalanceLines,statementEngine.noteData,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type)).filter(row=>row.difference===null || Math.abs(row.difference)>0.005 || row.openingConflict || row.invalid).map(row=>row.label+" movement"), ...finalTaxReconciliationReviews(statementEngine.noteData,effectiveStructuredNotesState,clientSetup,taxCalculation,priorTaxCalculation,trialBalanceLines,effectiveStructuredNotesState.presentationReview?.scope==="consolidated").filter(row=>row.difference===null || Math.abs(row.difference)>0.005 || row.invalid).map(row=>"Tax "+row.side)]))}
+      finalisationIssues={omitDisabledSectionMessages(reportOptions, omitManagementAccountsBlockers(engagement?.file_type, [...taxAfsIssues(taxCalculation,priorTaxCalculation,trialBalanceLines,effectiveStructuredNotesState.presentationReview?.scope==="consolidated"),...noteDisclosureIssues([...noteSections,...accountingPolicySections.filter(p=>POLICY_DISCLOSURE_KEYS.includes(p.key))],reportOptions,effectiveStructuredNotesState,standardsContext(clientSetup),trialBalanceLines,ppeDisclosureFields(trialBalanceLines,effectiveStructuredNotesState,comparativeHistory)).map(item=>`${item.title}: ${item.missing.join("; ")}`), ...flightDeckIssues.filter(item=>item.severity === "critical").map(item=>item.title), ...finalTaxReconciliationReviews(statementEngine.noteData,effectiveStructuredNotesState,clientSetup,taxCalculation,priorTaxCalculation,trialBalanceLines,effectiveStructuredNotesState.presentationReview?.scope==="consolidated").filter(row=>row.difference===null || Math.abs(row.difference)>0.005 || row.invalid || row.rateAssumed).map(row=>`Tax ${row.side}: supported rate and reconciliation required`), ...includedPpeReviews(reportOptions, rowsForEngagementFileType(reviewPpeNote(trialBalanceLines,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type)).map(row=>`${row.label}: ${row.side} PPE cost/depreciation movements require reconciliation`), ...includedMovementReviews(reportOptions, rowsForEngagementFileType(reviewAllMovementNotes(trialBalanceLines,statementEngine.noteData,effectiveStructuredNotesState,comparativeHistory), engagement?.file_type)).filter(row=>row.difference === null || Math.abs(row.difference)>0.005 || row.openingConflict || row.invalid).map(row=>`${row.label}: ${row.side} movement does not reconcile`), ...relatedPartyReviewIssues(effectiveStructuredNotesState,trialBalanceLines,standardsContext(clientSetup).framework === "full"?"full":"smes"), ...(!effectiveStructuredNotesState.presentationReview?.scope?["Presentation scope is not assessed"]:[]), ...(standardsContext(clientSetup).framework === "unknown"?["Reporting framework is not selected"]:[]), ...(trialBalanceLines.some(line=>String(line.mapping_code||"").split(".")[0] === "830" && (Number(line.current_year_balance||0)!==0 || Number(line.prior_year_balance||0)!==0)) && effectiveStructuredNotesState.presentationReview?.scope !== "consolidated"?["NCI mapping requires supported consolidated scope or correction"]:[])]))}
       reportOptions={currentContextualOptions.options}
       reportOptionsTitle={currentContextualOptions.title}
       reportOptionsDescription={currentContextualOptions.description}
@@ -5049,7 +5048,7 @@ return Math.max(
           <>
           <AfsStandardsReviewPanel people={clientPeople} engine={statementEngine} history={comparativeHistory} lines={trialBalanceLines} policies={accountingPolicySections} notes={noteSections} options={reportOptions} state={effectiveStructuredNotesState} setup={clientSetup} onChange={saveStructuredNotesStateEverywhere}/>
           <AfsFlightDeck
-            issues={omitManagementAccountsFlightDeckIssues(engagement?.file_type, flightDeckIssues)}
+            issues={omitDisabledSectionIssues(reportOptions, omitManagementAccountsFlightDeckIssues(engagement?.file_type, flightDeckIssues))}
             onJump={(target) => {
               const element =
                 document.getElementById(target) ||

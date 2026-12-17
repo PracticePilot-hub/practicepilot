@@ -1024,16 +1024,6 @@ export default function AFSPage() {
               </select>
             </label>
 
-            {newEngagementFileType === "Management Accounts" ? (
-              <div style={styles.infoBox}>
-                <strong>Current period only</strong>
-                <span>
-                  A new management accounts file has no prior-year figures
-                  and does not include a cash flow statement.
-                </span>
-              </div>
-            ) : null}
-
             <label style={styles.labelBlock}>
               Entity type
               <select
