@@ -17,6 +17,7 @@ import AfsSectionSignoffBar from "./components/AfsSectionSignoffBar";
 import AfsReviewPointsPanel from "./components/AfsReviewPointsPanel";
 import AfsFlightSettingsPanel from "./components/AfsFlightSettingsPanel";
 import AfsFlightControlOverview from "./components/AfsFlightControlOverview";
+import { isManagementAccounts } from "../engagementFileType";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -55,6 +56,8 @@ type AFSEngagement = {
   prepared_by: string | null;
   reviewed_by: string | null;
   notes: string | null;
+  file_type?: string | null;
+  rollover_source_engagement_id?: string | null;
 };
 
 type TrialBalanceLine = {
@@ -933,7 +936,11 @@ async function reopenFlight() {
 
 
           <div style={styles.fileHeaderLine}>
-            <span style={styles.fileHeaderLabel}>AFS Working File</span>
+            <span style={styles.fileHeaderLabel}>
+              {isManagementAccounts(engagement.file_type)
+                ? "Management Accounts"
+                : "AFS Working File"}
+            </span>
             <span style={styles.fileHeaderDivider}>|</span>
             <strong style={styles.fileHeaderClient}>{displayClientName}</strong>
             <span style={styles.fileHeaderDivider}>|</span>
@@ -1212,6 +1219,11 @@ activeSection !== "lead-schedules" ? (
               entityType={engagement.entity_type}
               financialYearEnd={engagement.financial_year_end}
               preparedBy={engagement.prepared_by}
+              fileType={engagement.file_type}
+              singlePeriod={
+                isManagementAccounts(engagement.file_type) &&
+                !engagement.rollover_source_engagement_id
+              }
               onSaved={handleClientSetupSaved}
             />
           )}
@@ -1224,6 +1236,12 @@ activeSection !== "lead-schedules" ? (
               onQuickBooksImported={()=>void loadEngagement()}
               engagementId={engagementId}
               trialBalanceLines={trialBalanceLines}
+              defaultImportMode={
+                isManagementAccounts(engagement.file_type) &&
+                !engagement.rollover_source_engagement_id
+                  ? "Current-year final TB only"
+                  : undefined
+              }
               onImported={(lines) => setTrialBalanceLines(lines)}
             />
           )}

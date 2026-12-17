@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { managementAccountsSectionApplicability } from "@/app/afs/engagementFileType";
 
 export const dynamic = "force-dynamic";
 
@@ -348,11 +349,23 @@ export async function GET(request: Request, context: any) {
         };
       });
 
+    const { data: engagementFile, error: engagementFileError } = await supabase
+      .from("afs_engagements")
+      .select("file_type")
+      .eq("id", engagementId)
+      .maybeSingle();
+
+    if (engagementFileError) throw engagementFileError;
+
+    const engagementFileType = engagementFile?.file_type;
+
     const sections = SECTIONS.map((section) => {
       const signoff: any = signoffBySection.get(section.key) || null;
       const applicabilityRow: any = applicabilityBySection.get(section.key) || null;
-      const applicability = (
-        applicabilityRow?.applicability || section.defaultApplicability
+      const applicability = managementAccountsSectionApplicability(
+        section.key,
+        applicabilityRow?.applicability || section.defaultApplicability,
+        engagementFileType,
       ) as Applicability;
 
       const points = pointsBySection.get(section.key) || {

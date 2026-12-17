@@ -3,6 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
 
 import { getSupabaseServer } from "../../../lib/supabaseServer";
+import {
+  isManagementAccounts,
+  managementAccountsPackOptions,
+  normaliseEngagementFileType,
+} from "@/app/afs/engagementFileType";
 
 
 
@@ -782,6 +787,8 @@ function buildNewEngagement(
 
   nextFinancialYearEnd: string,
 
+  fileType: string,
+
 ) {
 
   const row: AnyRow = {
@@ -803,6 +810,8 @@ function buildNewEngagement(
     organisation_id: source.organisation_id || null,
 
     firm_client_name: source.firm_client_name || null,
+
+    file_type: fileType,
 
   };
 
@@ -1541,6 +1550,8 @@ async function createNewRollover(
 
   sourceFingerprint: string,
 
+  fileType: string,
+
 ) {
 
   let newEngagementId: string | null = null;
@@ -1584,6 +1595,8 @@ async function createNewRollover(
             sourceEngagement,
 
             nextFinancialYearEnd,
+
+            fileType,
 
           ),
 
@@ -1973,9 +1986,15 @@ async function createNewRollover(
 
 
 
-    if (printStudioResult.data) {
+    if (printStudioResult.data || isManagementAccounts(fileType)) {
 
-      const sourceSettings = printStudioResult.data;
+      const sourceSettings = printStudioResult.data || {};
+
+      const reportOptions = isManagementAccounts(fileType)
+        ? managementAccountsPackOptions(sourceSettings.report_options || {}, {
+            hideComparatives: false,
+          })
+        : sourceSettings.report_options || {};
 
 
 
@@ -1983,7 +2002,7 @@ async function createNewRollover(
 
         engagement_id: newEngagementId,
 
-        report_options: sourceSettings.report_options || {},
+        report_options: reportOptions,
 
         directors_report_texts:
 
@@ -2053,7 +2072,7 @@ async function createNewRollover(
 
         trialBalanceHistoryRows: historyRowsCopied,
 
-        printStudioSettings: Boolean(printStudioResult.data),
+        printStudioSettings: Boolean(printStudioResult.data) || isManagementAccounts(fileType),
 
         closingTransfer,
 
@@ -2203,6 +2222,8 @@ export async function POST(
 
       calculateNextYearEnd(sourceEngagement.financial_year_end);
 
+    const fileType = normaliseEngagementFileType(body.fileType);
+
 
 
     const { data: existingEngagement, error: duplicateError } =
@@ -2295,6 +2316,8 @@ export async function POST(
 
         rollover_source_snapshot_at: new Date().toISOString(),
 
+        file_type: fileType,
+
         updated_at: new Date().toISOString(),
 
       };
@@ -2334,6 +2357,47 @@ export async function POST(
 
 
       if (refreshError) throw refreshError;
+
+      if (isManagementAccounts(fileType)) {
+        const { data: printSettings, error: printSettingsError } = await supabase
+          .from("afs_print_studio_settings")
+          .select("id, report_options")
+          .eq("engagement_id", existingEngagement.id)
+          .maybeSingle();
+
+        if (printSettingsError) throw printSettingsError;
+
+        const reportOptions = managementAccountsPackOptions(
+          printSettings?.report_options || {},
+          { hideComparatives: false },
+        );
+
+        if (printSettings?.id) {
+          const { error: settingsUpdateError } = await supabase
+            .from("afs_print_studio_settings")
+            .update({
+              report_options: reportOptions,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", printSettings.id);
+
+          if (settingsUpdateError) throw settingsUpdateError;
+        } else {
+          const { error: settingsInsertError } = await supabase
+            .from("afs_print_studio_settings")
+            .insert({
+              engagement_id: existingEngagement.id,
+              report_options: reportOptions,
+              directors_report_texts: {},
+              accounting_policy_texts: {},
+              note_texts: {},
+              statement_overrides: {},
+              structured_notes_state: {},
+            });
+
+          if (settingsInsertError) throw settingsInsertError;
+        }
+      }
 
 
 
@@ -2380,6 +2444,8 @@ export async function POST(
       nextFinancialYearEnd,
 
       sourceFingerprint,
+
+      fileType,
 
     );
 

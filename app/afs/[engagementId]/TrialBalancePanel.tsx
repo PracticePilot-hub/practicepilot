@@ -89,6 +89,7 @@ type Props = {
   engagementId: string;
   trialBalanceLines: TrialBalanceLine[];
   onImported: (lines: TrialBalanceLine[]) => void;
+  defaultImportMode?: ImportMode;
 };
 
 type ColumnOption = {
@@ -110,6 +111,7 @@ export default function TrialBalancePanel({
   engagementId,
   trialBalanceLines,
   onImported,
+  defaultImportMode,
 }: Props) {
   const trialBalanceFile = useRef<HTMLInputElement>(null);
   const [showGLImport, setShowGLImport] = useState(false);
@@ -122,7 +124,7 @@ export default function TrialBalancePanel({
 
   const [startRowIndex, setStartRowIndex] = useState(0);
   const [importMode, setImportMode] =
-    useState<ImportMode>("Final TB — current and prior year");
+    useState<ImportMode>(defaultImportMode || "Final TB — current and prior year");
 
   const [codeColumn, setCodeColumn] = useState(0);
   const [nameColumn, setNameColumn] = useState(1);
