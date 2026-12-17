@@ -115,7 +115,7 @@ export function rowsForEngagementFileType<T extends { side?: string }>(
 }
 
 const LIFTED_BLOCKER =
-  /cash flow|cash movements|closing cash|cashFlow|cashPrior|cashDirectIndirect|sfpPriorDifference|prior[- ]year|:\s*prior\b|^Comparative:|comparative opening|profitPrior|ociPrior|Tax calculation missing|supported rate and reconciliation required|Presentation scope is not assessed|Reporting framework is not selected|going[- ]concern|related[- ]part|key-management|controlling party|parent \/ ultimate|mapped borrowing is marked|linked TB account is missing|selected account belongs entirely|manual balance may duplicate|complete related-party population|terms, security, guarantees|Classify legacy Current\/Prior|both periods|Review calculated cash movements|Appendix A transition|comparative information and any required retrospective/i;
+  /cash flow|cash movements|closing cash|cashFlow|cashPrior|cashDirectIndirect|sfpPriorDifference|prior[- ]year|:\s*prior\b|^Comparative:|comparative opening|profitPrior|ociPrior|Tax calculation missing|No tax calculation is saved|printed computation uses fallback|Tax computation must agree|^Tax (?:current|prior)(?::|$)|Tax workpaper|tax-control movement|Complete the deferred-tax|illustrative tax basis|tax basis, significant judgements|Allocated accounting profit must agree|entity-profit to consolidated-profit|Select the mapped account for |supported rate and reconciliation required|Presentation scope is not assessed|Reporting framework is not selected|going[- ]concern|related[- ]part|key-management|controlling party|parent \/ ultimate|mapped borrowing is marked|linked TB account is missing|selected account belongs entirely|manual balance may duplicate|complete related-party population|terms, security, guarantees|Classify legacy Current\/Prior|both periods|Review calculated cash movements|Appendix A transition|comparative information and any required retrospective/i;
 
 export function isManagementAccountsLiftedBlocker(message: unknown): boolean {
   return LIFTED_BLOCKER.test(String(message || ""));
@@ -156,7 +156,7 @@ export function omitManagementAccountsFlightDeckIssues<T extends FlightDeckLike>
 
   return issues.filter((issue) => {
     if (
-      /^(cash-flow|automatic-cash|tax-calculation-missing|related-party)/.test(
+      /^(cash-flow|automatic-cash|tax-calculation-missing|tax-note|related-party)/.test(
         issue.id,
       )
     ) {

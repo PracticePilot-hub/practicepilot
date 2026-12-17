@@ -2,10 +2,12 @@ import { noteSections, accountingPolicySections } from "../components/AfsPolicyN
 import { COVERAGE_TOPICS } from "./afsStandardsCoverage";
 
 /**
- * Notes and accounting policies are optional report pages. Movement schedules,
- * disclosure wording and policy reviews belong to those pages: a page or
- * section that is turned off must not keep Export PDF disabled.
- * Statement blockers (balance sheet, equity roll-forward, cash flow, tax) stay.
+ * Notes, policies and statements that are turned off must not keep Export PDF
+ * disabled. A balance-sheet difference still blocks. Equity roll-forward
+ * blockers stay only while the statement of changes in equity is on. Tax
+ * computation blockers stay only while that section is on. Cash-flow blockers
+ * stay only while the cash flow statement is on. OCI classification stays
+ * only while the statement of comprehensive income is on.
  */
 
 type Options = Record<string, unknown> | null | undefined;
@@ -113,6 +115,69 @@ function textOf(issue: BlockerLike): string {
   return `${issue.title || ""}\n${issue.message || ""}`;
 }
 
+function sectionExplicitlyOff(options: Options, key: string): boolean {
+  return (options || {})[key] === false;
+}
+
+/** Roll-forward of the equity statement. Not the balance sheet. */
+function isSceRollForwardBlocker(issue: BlockerLike): boolean {
+  const id = String(issue.id || "");
+  const title = String(issue.title || "").trim();
+  const message = String(issue.message || "").trim();
+  const text = textOf(issue);
+  if (id === "sce-equity") return true;
+  if (/^sceEquity/i.test(title) || /^sceEquity/i.test(message)) return true;
+  if (/unclassified equity movement/i.test(text)) return true;
+  if (/closing equity must agree to sfp equity/i.test(text)) return true;
+  if (/^statement of changes in equity$/i.test(title) || /^statement of changes in equity$/i.test(message)) return true;
+  return false;
+}
+
+/** Printed tax computation and the reconciliation it requires. Not a tax note. */
+function isTaxComputationBlocker(issue: BlockerLike): boolean {
+  const id = String(issue.id || "");
+  const title = String(issue.title || "").trim();
+  const message = String(issue.message || "").trim();
+  const text = textOf(issue);
+  if (id === "tax-calculation-missing" || id === "tax-note") return true;
+  if (/^tax calculation missing$/i.test(title) || /^tax calculation missing$/i.test(message)) return true;
+  if (/no tax calculation is saved/i.test(text)) return true;
+  if (/printed computation uses fallback/i.test(text)) return true;
+  if (/tax computation must agree/i.test(text)) return true;
+  if (/^tax (?:current|prior)(?::|$)/i.test(title) || /^tax (?:current|prior)(?::|$)/i.test(message)) return true;
+  if (/supported rate and reconciliation required/i.test(text)) return true;
+  if (/\btax workpaper\b/i.test(text) || /tax-control movement/i.test(text)) return true;
+  if (/complete the deferred-tax/i.test(text)) return true;
+  if (/illustrative tax basis/i.test(text)) return true;
+  if (/tax basis, significant judgements/i.test(text)) return true;
+  if (/allocated accounting profit must agree/i.test(text)) return true;
+  if (/entity-profit to consolidated-profit/i.test(text)) return true;
+  if (/select the mapped account for /i.test(text)) return true;
+  return false;
+}
+
+function isCashFlowStatementBlocker(issue: BlockerLike): boolean {
+  const id = String(issue.id || "");
+  const title = String(issue.title || "").trim();
+  const message = String(issue.message || "").trim();
+  const text = textOf(issue);
+  if (id.startsWith("cash-flow") || id === "automatic-cash-review") return true;
+  if (/^cash flow\b/i.test(title) || /^cash flow\b/i.test(message)) return true;
+  if (/^cash(?:Flow|Prior|DirectIndirect)/i.test(title) || /^cash(?:Flow|Prior|DirectIndirect)/i.test(message)) return true;
+  if (/closing cash differs/i.test(text) || /direct and indirect cash flows differ/i.test(text)) return true;
+  if (/review calculated cash movements/i.test(text) || /cash movements were calculated/i.test(text)) return true;
+  return false;
+}
+
+function isComprehensiveIncomeBlocker(issue: BlockerLike): boolean {
+  const title = String(issue.title || "").trim();
+  const message = String(issue.message || "").trim();
+  return /^Classify .+ as recyclable or non-recyclable/i.test(title)
+    || /^Classify .+ as recyclable or non-recyclable/i.test(message)
+    || /^Capture the NCI /i.test(title)
+    || /^Capture the NCI /i.test(message);
+}
+
 function isPreservedStatementBlocker(issue: BlockerLike): boolean {
   const id = String(issue.id || "");
   const title = String(issue.title || "");
@@ -171,11 +236,15 @@ function disabledSectionTitle(options: Options, text: string): boolean {
 }
 
 export function isSuppressedSectionBlocker(options: Options, issue: BlockerLike): boolean {
+  const target = String(issue.target || "");
+  if (sectionExplicitlyOff(options, "sce") && (target === "sce" || isSceRollForwardBlocker(issue))) return true;
+  if (sectionExplicitlyOff(options, "taxComputation") && (target === "afs-tax" || target === "tax-computation" || isTaxComputationBlocker(issue))) return true;
+  if (sectionExplicitlyOff(options, "cashFlow") && (target === "cash-flow" || target === "cash-flow-work" || isCashFlowStatementBlocker(issue))) return true;
+  if (sectionExplicitlyOff(options, "soci") && isComprehensiveIncomeBlocker(issue)) return true;
   if (isPreservedStatementBlocker(issue)) return false;
   const current = options || {};
   const id = String(issue.id || "");
   const text = textOf(issue);
-  const target = String(issue.target || "");
 
   if (id.startsWith("ppe-work-")) return !sectionOptionIncluded(options, "notesPropertyPlantEquipment");
   if (id.startsWith("work-movement-")) {
