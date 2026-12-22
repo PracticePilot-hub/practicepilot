@@ -11,6 +11,11 @@ import {
   TrustRecord,
   ui,
 } from "../../_lib";
+import {
+  deedRestrictionSettings,
+  descendantsCheckboxApplies,
+  descendantsCheckboxLabel,
+} from "../../_deed-settings";
 
 export default function BeneficiariesPage() {
   const params = useParams<{ trustId: string }>();
@@ -64,6 +69,11 @@ export default function BeneficiariesPage() {
     );
   }
 
+  const restrictions = deedRestrictionSettings(trust);
+  const descendantsApply = descendantsCheckboxApplies(
+    restrictions.beneficiary_generational_limit
+  );
+
   return (
     <TrustShell trustId={trustId} trustName={trust.name}>
       {error ? <div style={ui.error}>{error}</div> : null}
@@ -73,6 +83,18 @@ export default function BeneficiariesPage() {
         <div style={ui.panelHeader}>Beneficiary rights</div>
         <div style={ui.panelBody}>
           Beneficiaries are captured once under <strong>People & Roles</strong>. This page controls how each beneficiary is used in the deed and registration pack.
+          {" "}
+          Generational limit:{" "}
+          <strong>
+            {restrictions.beneficiary_generational_limit === "named_only"
+              ? "Named beneficiaries only"
+              : restrictions.beneficiary_generational_limit === "children_of_named"
+                ? "Children of named beneficiaries"
+                : "All descendants"}
+          </strong>
+          . Exclude spouses and partners:{" "}
+          <strong>{restrictions.exclude_spouses_and_partners ? "Yes" : "No"}</strong>.
+          Change these under <strong>Deed Settings</strong>.
         </div>
 
         {rows.length === 0 ? (
@@ -86,7 +108,7 @@ export default function BeneficiariesPage() {
                 <th style={ui.th}>Income right</th>
                 <th style={ui.th}>Capital</th>
                 <th style={ui.th}>Capital right</th>
-                <th style={ui.th}>Descendants</th>
+                <th style={ui.th}>{descendantsCheckboxLabel(restrictions.beneficiary_generational_limit)}</th>
                 <th style={ui.th}>Named date</th>
                 <th style={ui.th}>Benefits received</th>
               </tr>
@@ -155,7 +177,8 @@ export default function BeneficiariesPage() {
                   <td style={ui.td}>
                     <input
                       type="checkbox"
-                      checked={Boolean(party.include_descendants)}
+                      checked={descendantsApply && Boolean(party.include_descendants)}
+                      disabled={!descendantsApply}
                       onChange={(event) =>
                         patch(party, { include_descendants: event.target.checked })
                       }

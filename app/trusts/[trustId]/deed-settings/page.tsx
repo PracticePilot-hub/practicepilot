@@ -11,6 +11,12 @@ import {
   TrustRecord,
   ui,
 } from "../../_lib";
+import {
+  DEFAULT_GENERATIONAL_LIMIT,
+  GENERATIONAL_LIMIT_OPTIONS,
+  deedRestrictionSettings,
+  isMissingRestrictionColumnError,
+} from "../../_deed-settings";
 
 export default function DeedSettingsPage() {
   const params = useParams<{ trustId: string }>();
@@ -62,6 +68,7 @@ export default function DeedSettingsPage() {
     setError("");
     setMsg("");
 
+    const restrictions = deedRestrictionSettings(currentTrust);
     const payload = {
       document_signatory_count: Math.max(
         1,
@@ -76,6 +83,9 @@ export default function DeedSettingsPage() {
       fallback_beneficiary_rule:
         currentTrust.fallback_beneficiary_rule || "testate_intestate",
       final_distribution_age: Number(currentTrust.final_distribution_age || 25),
+      beneficiary_generational_limit:
+        restrictions.beneficiary_generational_limit,
+      exclude_spouses_and_partners: restrictions.exclude_spouses_and_partners,
       deed_settings_confirmed: confirm
         ? true
         : Boolean(currentTrust.deed_settings_confirmed),
@@ -85,11 +95,32 @@ export default function DeedSettingsPage() {
       updated_at: new Date().toISOString(),
     };
 
-    const { error: saveError } = await supabaseAny
+    let { error: saveError } = await supabaseAny
       .from("pp_trusts")
       .update(payload)
       .eq("id", trustId)
       .eq("organisation_id", currentTrust.organisation_id);
+
+    if (saveError && isMissingRestrictionColumnError(saveError)) {
+      const {
+        beneficiary_generational_limit: _limit,
+        exclude_spouses_and_partners: _exclude,
+        ...legacyPayload
+      } = payload;
+      const retry = await supabaseAny
+        .from("pp_trusts")
+        .update(legacyPayload)
+        .eq("id", trustId)
+        .eq("organisation_id", currentTrust.organisation_id);
+      saveError = retry.error;
+      if (!saveError) {
+        setError(
+          "The other deed settings were saved, but the new beneficiary restriction settings need the Supabase migration before they can be stored."
+        );
+        await refresh();
+        return;
+      }
+    }
 
     if (saveError) {
       setError(saveError.message);
@@ -117,6 +148,10 @@ export default function DeedSettingsPage() {
     vestedProblems.length === 0 &&
     Number(currentTrust.document_signatory_count || 1) <= trustees.length &&
     Number(currentTrust.bank_signatory_count || 1) <= trustees.length;
+  const restrictions = deedRestrictionSettings(currentTrust);
+  const selectedLimit = GENERATIONAL_LIMIT_OPTIONS.find(
+    (option) => option.value === restrictions.beneficiary_generational_limit
+  );
 
   return (
     <TrustShell trustId={trustId} trustName={currentTrust.name}>
@@ -228,6 +263,60 @@ export default function DeedSettingsPage() {
       </section>
 
       <section style={ui.panel}>
+        <div style={ui.panelHeader}>Beneficiary restrictions</div>
+        <div style={ui.panelBody}>
+          <div style={ui.grid2}>
+            <label style={ui.label}>
+              Generational limit
+              <select
+                style={ui.input}
+                value={
+                  restrictions.beneficiary_generational_limit ||
+                  DEFAULT_GENERATIONAL_LIMIT
+                }
+                onChange={(event) =>
+                  setField("beneficiary_generational_limit", event.target.value)
+                }
+              >
+                {GENERATIONAL_LIMIT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={ui.label}>
+              Exclude spouses and partners
+              <select
+                style={ui.input}
+                value={
+                  restrictions.exclude_spouses_and_partners ? "yes" : "no"
+                }
+                onChange={(event) =>
+                  setField(
+                    "exclude_spouses_and_partners",
+                    event.target.value === "yes"
+                  )
+                }
+              >
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+            </label>
+          </div>
+          <div style={{ marginTop: 12, fontSize: 12, color: "#465966", lineHeight: 1.45 }}>
+            {selectedLimit?.description} Existing trusts default to{" "}
+            <strong>All descendants</strong> and{" "}
+            <strong>Exclude spouses and partners: No</strong>. The per-beneficiary
+            Descendants checkbox on Beneficiaries and People & Roles still
+            controls whether a named beneficiary’s descendants are included,
+            subject to this generational limit.
+          </div>
+        </div>
+      </section>
+
+      <section style={ui.panel}>
         <div style={ui.panelHeader}>Review before deed generation</div>
         <div style={ui.panelBody}>
           <table style={ui.table}>
@@ -236,6 +325,8 @@ export default function DeedSettingsPage() {
               <tr><td style={ui.td}>Master's office</td><td style={ui.td}>{currentTrust.masters_office || "—"}</td></tr>
               <tr><td style={ui.td}>Trustees</td><td style={ui.td}>{trustees.map((item) => item.full_name).join(", ") || "—"}</td></tr>
               <tr><td style={ui.td}>Beneficiaries</td><td style={ui.td}>{beneficiaries.map((item) => item.full_name).join(", ") || "—"}</td></tr>
+              <tr><td style={ui.td}>Generational limit</td><td style={ui.td}>{selectedLimit?.label || "All descendants"}</td></tr>
+              <tr><td style={ui.td}>Exclude spouses and partners</td><td style={ui.td}>{restrictions.exclude_spouses_and_partners ? "Yes" : "No"}</td></tr>
               <tr><td style={ui.td}>Bank account</td><td style={ui.td}>{currentTrust.bank_account_status === "existing" ? `Existing account: ${currentTrust.bank_name || "bank not captured"}` : "Account will be opened after registration"}</td></tr>
               <tr><td style={ui.td}>Initial donation</td><td style={ui.td}>R{Number(currentTrust.initial_donation || 100).toFixed(2)}</td></tr>
             </tbody>
