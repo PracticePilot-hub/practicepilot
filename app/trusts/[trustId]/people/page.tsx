@@ -24,6 +24,11 @@ import {
 
 } from "../../_lib";
 
+import {
+  deedRestrictionSettings,
+  descendantsCheckboxApplies,
+} from "../../_deed-settings";
+
 const blank: any = {
 
   party_kind: "individual",
@@ -833,7 +838,7 @@ export default function PeoplePage() {
 
                 <label><input type="checkbox" checked={Boolean(form.is_capital_beneficiary)} onChange={(e) => set("is_capital_beneficiary", e.target.checked)} /> Capital beneficiary</label>
 
-                <label><input type="checkbox" checked={Boolean(form.include_descendants)} onChange={(e) => set("include_descendants", e.target.checked)} /> Include descendants</label>
+                <label><input type="checkbox" checked={descendantsCheckboxApplies(deedRestrictionSettings(trust || {}).beneficiary_generational_limit) && Boolean(form.include_descendants)} disabled={!descendantsCheckboxApplies(deedRestrictionSettings(trust || {}).beneficiary_generational_limit)} onChange={(e) => set("include_descendants", e.target.checked)} /> {deedRestrictionSettings(trust || {}).beneficiary_generational_limit === "named_only" ? "Descendants excluded by deed settings" : deedRestrictionSettings(trust || {}).beneficiary_generational_limit === "children_of_named" ? "Include children" : "Include descendants"}</label>
 
               </div>
 

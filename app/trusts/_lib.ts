@@ -1,6 +1,10 @@
 "use client";
 
 import { supabase } from "../lib/supabase";
+import {
+  deedRestrictionSettings,
+  type GenerationalLimit,
+} from "./_deed-settings";
 
 export const supabaseAny = supabase as any;
 
@@ -52,6 +56,8 @@ export type TrustRecord = {
   mandatory_signatory_party_id: string | null;
   fallback_beneficiary_rule: string | null;
   final_distribution_age: number | null;
+  beneficiary_generational_limit: GenerationalLimit | string | null;
+  exclude_spouses_and_partners: boolean | null;
   deed_settings_confirmed: boolean | null;
   deed_settings_confirmed_at: string | null;
   bank_account_status: "to_open_after_registration" | "existing" | null;
@@ -183,7 +189,17 @@ export async function loadTrust(trustId: string) {
   if (error) throw error;
   if (!data) throw new Error("Trust not found or you do not have access to it.");
 
-  return { context, trust: data as TrustRecord };
+  const trust = data as TrustRecord;
+  const restrictions = deedRestrictionSettings(trust);
+
+  return {
+    context,
+    trust: {
+      ...trust,
+      beneficiary_generational_limit: restrictions.beneficiary_generational_limit,
+      exclude_spouses_and_partners: restrictions.exclude_spouses_and_partners,
+    },
+  };
 }
 
 export async function loadTrustParties(trustId: string, organisationId: string) {

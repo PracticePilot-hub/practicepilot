@@ -1,4 +1,9 @@
 import type { TrustParty, TrustRecord } from "./_lib";
+import {
+  deedRestrictionSettings,
+  restrictionsAreDefault,
+  type DeedRestrictionSettings,
+} from "./_deed-settings";
 
 function e(value: unknown) {
   return String(value ?? "")
@@ -33,20 +38,42 @@ function addressLine(party: TrustParty) {
     .join(", ");
 }
 
-function capitalBeneficiaryLabel(party: TrustParty) {
-  const id = party.id_number ? `, identity number ${e(party.id_number)}` : "";
-  const descendants = party.include_descendants ? ", and their Descendants" : "";
-  return `${e(party.full_name.toUpperCase())}${id}${descendants};`;
+function descendantSuffix(
+  party: TrustParty,
+  settings: DeedRestrictionSettings
+) {
+  if (settings.beneficiary_generational_limit === "named_only") return "";
+  if (!party.include_descendants) return "";
+  if (settings.beneficiary_generational_limit === "children_of_named") {
+    return ", and their children (whether already born or born hereafter, including legally adopted children)";
+  }
+  return ", and their Descendants";
 }
 
-function incomeBeneficiaryLabel(party: TrustParty, previous: TrustParty[]) {
+function capitalBeneficiaryLabel(
+  party: TrustParty,
+  settings: DeedRestrictionSettings
+) {
+  const id = party.id_number ? `, identity number ${e(party.id_number)}` : "";
+  return `${e(party.full_name.toUpperCase())}${id}${descendantSuffix(
+    party,
+    settings
+  )};`;
+}
+
+function incomeBeneficiaryLabel(
+  party: TrustParty,
+  previous: TrustParty[],
+  settings: DeedRestrictionSettings
+) {
   const alreadyNamed = previous.some((item) => item.id === party.id);
   if (alreadyNamed) {
-    return `${e(party.full_name.toUpperCase())}, aforementioned${
-      party.include_descendants ? ", and their Descendants" : ""
-    };`;
+    return `${e(party.full_name.toUpperCase())}, aforementioned${descendantSuffix(
+      party,
+      settings
+    )};`;
   }
-  return capitalBeneficiaryLabel(party);
+  return capitalBeneficiaryLabel(party, settings);
 }
 
 function fallbackNames(parties: TrustParty[]) {
@@ -76,7 +103,11 @@ function partyBlock(founder: TrustParty | undefined, firstTrustees: TrustParty[]
   return `${founderHtml}<div class="and">AND</div>${trusteesHtml}<div class="party-capacity first-trustees">(“the First Trustees”)</div>`;
 }
 
-function beneficiaryBlock(parties: TrustParty[], prior: TrustParty[] = []) {
+function beneficiaryBlock(
+  parties: TrustParty[],
+  prior: TrustParty[] = [],
+  settings: DeedRestrictionSettings
+) {
   if (!parties.length) {
     return `<div class="clause l2 missing">No beneficiaries captured.</div>`;
   }
@@ -84,16 +115,66 @@ function beneficiaryBlock(parties: TrustParty[], prior: TrustParty[] = []) {
     .map(
       (party) =>
         `<div class="clause l2">${
-          prior.length ? incomeBeneficiaryLabel(party, prior) : capitalBeneficiaryLabel(party)
+          prior.length
+            ? incomeBeneficiaryLabel(party, prior, settings)
+            : capitalBeneficiaryLabel(party, settings)
         }</div>`
     )
     .join("");
 }
 
-function fallbackClause(parties: TrustParty[]) {
-  return `<div class="clause l2">failing the existence of any members of the classes set out in the sub-clauses supra, only in that event, the heir or heirs (testate and/or intestate as determined by the Trustees, having regard to the respective financial circumstances of such heirs in such proportions as the Trustees in their sole, absolute and unfettered discretion determine) of ${fallbackNames(
-    parties
-  )}, aforementioned;</div>`;
+const SPOUSE_EXCLUSION_WORDING =
+  "no spouse, former spouse, civil union partner or life partner of any Beneficiary shall qualify as a Beneficiary of the Trust, whether by virtue of marriage, succession or otherwise, unless that person is independently named as a Beneficiary in this Trust Deed";
+
+function spouseExclusionClause(
+  settings: DeedRestrictionSettings,
+  kind: "Income" | "Capital"
+) {
+  if (!settings.exclude_spouses_and_partners) return "";
+  return `<div class="clause l2">provided that ${SPOUSE_EXCLUSION_WORDING}, and accordingly no such person shall qualify as ${
+    kind === "Income" ? "an" : "a"
+  } ${kind} Beneficiary;</div>`;
+}
+
+function furtherTrustBeneficiaryClause(settings: DeedRestrictionSettings) {
+  if (restrictionsAreDefault(settings)) {
+    return `<div class="clause l2">any further trust established for the benefit of any of the aforementioned; and</div>`;
+  }
+
+  const spouseLimit = settings.exclude_spouses_and_partners
+    ? `, and never for the benefit of a spouse, former spouse, civil union partner or life partner of any Beneficiary unless that person is independently named as a Beneficiary in this Trust Deed`
+    : "";
+  const generationLimit =
+    settings.beneficiary_generational_limit === "named_only"
+      ? "the named Beneficiaries"
+      : settings.beneficiary_generational_limit === "children_of_named"
+        ? "named Beneficiaries and their children"
+        : "the Beneficiaries described in this Trust Deed";
+
+  return `<div class="clause l2">any further trust established solely for the benefit of ${generationLimit}${spouseLimit}; and</div>`;
+}
+
+function fallbackClause(
+  parties: TrustParty[],
+  settings: DeedRestrictionSettings
+) {
+  const names = fallbackNames(parties);
+  if (restrictionsAreDefault(settings)) {
+    return `<div class="clause l2">failing the existence of any members of the classes set out in the sub-clauses supra, only in that event, the heir or heirs (testate and/or intestate as determined by the Trustees, having regard to the respective financial circumstances of such heirs in such proportions as the Trustees in their sole, absolute and unfettered discretion determine) of ${names}, aforementioned;</div>`;
+  }
+
+  const qualifyingHeirs =
+    settings.beneficiary_generational_limit === "named_only"
+      ? "such of the named Beneficiaries as remain, and no other heir or heirs"
+      : settings.beneficiary_generational_limit === "children_of_named"
+        ? "such of the heir or heirs as are named Beneficiaries or children of named Beneficiaries"
+        : "such of the heir or heirs as qualify as Beneficiaries under this Trust Deed";
+
+  const spouseBar = settings.exclude_spouses_and_partners
+    ? ", provided that no spouse, former spouse, civil union partner or life partner of any Beneficiary or of any such heir shall qualify as a Beneficiary by virtue of testate or intestate succession or otherwise, unless that person is independently named as a Beneficiary in this Trust Deed"
+    : "";
+
+  return `<div class="clause l2">failing the existence of any members of the classes set out in the sub-clauses supra, only in that event, ${qualifyingHeirs} (testate and/or intestate as determined by the Trustees, having regard to the respective financial circumstances of such qualifying persons in such proportions as the Trustees in their sole, absolute and unfettered discretion determine) of ${names}, aforementioned${spouseBar}; and failing any such qualifying Beneficiary, the Trustees shall apply the remaining Trust Property for such charitable, ecclesiastical, educational or other like purposes as they in their sole, absolute and unfettered discretion determine;</div>`;
 }
 
 function independentDefinition(independent: TrustParty | undefined) {
@@ -548,6 +629,200 @@ const MASTER_DEED_BODY = String.raw`<div class="deed-title">DEED OF TRUST</div>
 {{SIGNED_DATE_LINE}}
 {{SIGNATURE_BLOCK}}`;
 
+const ORIGINAL_DESCENDANTS_DEFINITION =
+  "“Descendants” shall be given its widest meaning and shall include born descendants and adopted children, the intent and purpose being that for all purposes under this Trust Deed, an adopted child shall be deemed to be the lawful issue of the Person or Persons who adopted them;";
+
+const ORIGINAL_FURTHER_TRUST_CLASS =
+  "any further trust established for the benefit of any of the aforementioned; and";
+
+const ORIGINAL_OCCUPATION_CLAUSE =
+  "to allow any Beneficiary and/or Spouse, parent, Descendant,  and/or guardian, (if such a Beneficiary is still a Minor) of such Beneficiary, and/or the Founder and/or their Spouse, to occupy or use any Trust Property, free of charge or at a cost, and upon such further terms and conditions as the Trustees may decide, including who will be liable for the maintenance, rates, insurance premiums, municipal costs and other charges related to or arising from the ownership or possession of the Trust Property so being occupied or used, in terms of the provisions of clause 5.3 above;";
+
+const ORIGINAL_PROTECTIVE_APPLICATION =
+  "for the benefit of such Beneficiary, their Spouse, their parents, or their Descendants for their benefit and Welfare, and to allow the occupation or use of Trust Property for a period or periods to such Person or Persons";
+
+const ORIGINAL_PROTECTIVE_DESCENDANTS =
+  "such accumulated amounts shall, on the Beneficiary’s death, be available to any Descendant of such a Beneficiary";
+
+const ORIGINAL_SPOUSE_ENJOYMENT =
+  "or the enjoyment by the Beneficiary or their Spouse, or other Person (in terms of the provisions of clause 19.2.2.2 above) of the Trust Property";
+
+const ORIGINAL_REPUDIATION_SUBSTITUTION =
+  "the Trustees shall have the power, in their sole, absolute and unfettered discretion, to substitute any of their Descendants or another Company, Close Corporation or trust connected to such Descendants, for them, and the Trustees are further empowered to create a further trust or trusts for such substituted Beneficiaries in terms of this Trust Deed.";
+
+const ORIGINAL_SEPARATE_TRUST =
+  "create (through a formal written deed of trust in any country) a separate trust or trusts in respect of each portion of the Trust Property so divided for the general benefit of the Beneficiary for whom the portion is allocated, with similar rights for Beneficiaries as per this Trust Deed.";
+
+const ORIGINAL_PAYMENT_TO_OTHER_TRUST =
+  "which, in the opinion of the Trustees, is for the benefit of such Beneficiary and such payment or transfer shall be deemed to be a payment of Income, net Income, profits, capital gains and/or Trust Property, or any portion thereof, to or on behalf of, or for the benefit of, such Beneficiary.";
+
+const ORIGINAL_ESTABLISH_TRUST_POWER =
+  "to incorporate any Company, or establish a trust in any place in the world at the expense of this Trust with limited or unlimited liability for the purpose of inter alia, acquiring the whole or any part of the Trust Property.";
+
+const ORIGINAL_RETIREMENT_HEIRS =
+  "Should such Beneficiary pass away before the final distribution of the retirement fund benefit such retirement fund benefit allocated to them will devolve upon their heirs as indicated in their will and failing a valid will, in their heirs in terms of the law of intestate succession;";
+
+function qualifyingClassDescription(settings: DeedRestrictionSettings) {
+  if (settings.beneficiary_generational_limit === "named_only") {
+    return "the named Beneficiaries";
+  }
+  if (settings.beneficiary_generational_limit === "children_of_named") {
+    return "named Beneficiaries and their children (whether already born or born hereafter, including legally adopted children)";
+  }
+  return "the Beneficiaries described in this Trust Deed, including Descendants where this Trust Deed so provides";
+}
+
+function spouseRestrictionSentence(settings: DeedRestrictionSettings) {
+  if (!settings.exclude_spouses_and_partners) return "";
+  return ` No spouse, former spouse, civil union partner or life partner of any Beneficiary shall benefit, whether by virtue of marriage, succession or otherwise, unless that person is independently named as a Beneficiary in this Trust Deed.`;
+}
+
+function occupationClause(settings: DeedRestrictionSettings) {
+  if (restrictionsAreDefault(settings)) return ORIGINAL_OCCUPATION_CLAUSE;
+
+  const related: string[] = ["parent"];
+  if (!settings.exclude_spouses_and_partners) related.unshift("Spouse");
+  if (settings.beneficiary_generational_limit === "all_descendants") {
+    related.push("Descendant");
+  } else if (settings.beneficiary_generational_limit === "children_of_named") {
+    related.push("child");
+  }
+
+  const relatedText = related.join(", ");
+  const founderText = settings.exclude_spouses_and_partners
+    ? "and/or the Founder"
+    : "and/or the Founder and/or their Spouse";
+
+  return `to allow any Beneficiary and/or ${relatedText}, and/or guardian, (if such a Beneficiary is still a Minor) of such Beneficiary, ${founderText}, to occupy or use any Trust Property, free of charge or at a cost, and upon such further terms and conditions as the Trustees may decide, including who will be liable for the maintenance, rates, insurance premiums, municipal costs and other charges related to or arising from the ownership or possession of the Trust Property so being occupied or used, in terms of the provisions of clause 5.3 above;`;
+}
+
+function protectiveApplicationClause(settings: DeedRestrictionSettings) {
+  if (restrictionsAreDefault(settings)) return ORIGINAL_PROTECTIVE_APPLICATION;
+
+  const family: string[] = [];
+  if (!settings.exclude_spouses_and_partners) family.push("their Spouse");
+  family.push("their parents");
+  if (settings.beneficiary_generational_limit === "all_descendants") {
+    family.push("or their Descendants");
+  } else if (settings.beneficiary_generational_limit === "children_of_named") {
+    family.push("or their children");
+  }
+
+  const familyText =
+    family.length === 1
+      ? family[0]
+      : family.length === 2
+        ? `${family[0]} and ${family[1].replace(/^or /, "")}`
+        : `${family.slice(0, -1).join(", ")}, ${family[family.length - 1]}`;
+
+  return `for the benefit of such Beneficiary, ${familyText} for their benefit and Welfare, and to allow the occupation or use of Trust Property for a period or periods to such Person or Persons`;
+}
+
+function descendantsDefinition(settings: DeedRestrictionSettings) {
+  if (settings.beneficiary_generational_limit === "all_descendants") {
+    return ORIGINAL_DESCENDANTS_DEFINITION;
+  }
+  if (settings.beneficiary_generational_limit === "children_of_named") {
+    return `${ORIGINAL_DESCENDANTS_DEFINITION} Provided that, for purposes of identifying Beneficiaries under this Trust Deed, any reference to the Descendants of a named Beneficiary shall be limited to the children of that named Beneficiary (whether already born or born hereafter, including legally adopted children) and shall exclude further generations beyond those children;`;
+  }
+  return `${ORIGINAL_DESCENDANTS_DEFINITION} Provided that Beneficiaries under this Trust Deed are limited to the named Beneficiaries, and a reference to Descendants shall not operate to include any Person as a Beneficiary unless that Person is independently named in this Trust Deed;`;
+}
+
+function applyRestrictionClauses(
+  body: string,
+  settings: DeedRestrictionSettings
+) {
+  if (restrictionsAreDefault(settings)) return body;
+
+  let next = body;
+  next = next.replace(
+    ORIGINAL_DESCENDANTS_DEFINITION,
+    descendantsDefinition(settings)
+  );
+  next = next.replaceAll(
+    ORIGINAL_FURTHER_TRUST_CLASS,
+    furtherTrustBeneficiaryClause(settings)
+      .replace('<div class="clause l2">', "")
+      .replace("</div>", "")
+  );
+  next = next.replace(ORIGINAL_OCCUPATION_CLAUSE, occupationClause(settings));
+  next = next.replace(
+    ORIGINAL_PROTECTIVE_APPLICATION,
+    protectiveApplicationClause(settings)
+  );
+
+  if (settings.beneficiary_generational_limit === "named_only") {
+    next = next.replace(
+      ORIGINAL_PROTECTIVE_DESCENDANTS,
+      "such accumulated amounts shall, on the Beneficiary’s death, be available only to remaining named Beneficiaries, and not to any Person who is not a named Beneficiary"
+    );
+    next = next.replace(
+      ORIGINAL_REPUDIATION_SUBSTITUTION,
+      `the Trustees shall have the power, in their sole, absolute and unfettered discretion, to substitute another named Beneficiary, or a Company, Close Corporation or trust which benefits only named Beneficiaries, for them, and the Trustees are further empowered to create a further trust or trusts for such substituted named Beneficiaries in terms of this Trust Deed.${spouseRestrictionSentence(
+        settings
+      )}`
+    );
+  } else if (settings.beneficiary_generational_limit === "children_of_named") {
+    next = next.replace(
+      ORIGINAL_PROTECTIVE_DESCENDANTS,
+      "such accumulated amounts shall, on the Beneficiary’s death, be available to any child of such a Beneficiary, and not to any further generation"
+    );
+    next = next.replace(
+      ORIGINAL_REPUDIATION_SUBSTITUTION,
+      `the Trustees shall have the power, in their sole, absolute and unfettered discretion, to substitute any of their children or another Company, Close Corporation or trust connected to such children, for them, and the Trustees are further empowered to create a further trust or trusts for such substituted Beneficiaries in terms of this Trust Deed.${spouseRestrictionSentence(
+        settings
+      )}`
+    );
+  } else if (settings.exclude_spouses_and_partners) {
+    next = next.replace(
+      ORIGINAL_REPUDIATION_SUBSTITUTION,
+      `${ORIGINAL_REPUDIATION_SUBSTITUTION.slice(0, -1)}${spouseRestrictionSentence(
+        settings
+      )}`
+    );
+  }
+
+  if (settings.exclude_spouses_and_partners) {
+    next = next.replace(
+      ORIGINAL_SPOUSE_ENJOYMENT,
+      "or the enjoyment by the Beneficiary or other Person (in terms of the provisions of clause 19.2.2.2 above) of the Trust Property"
+    );
+  }
+
+  const furtherTrustLimit = ` Any such trust may benefit only ${qualifyingClassDescription(
+    settings
+  )}.${spouseRestrictionSentence(settings)}`;
+
+  next = next.replace(
+    ORIGINAL_SEPARATE_TRUST,
+    `${ORIGINAL_SEPARATE_TRUST}${furtherTrustLimit}`
+  );
+  next = next.replace(
+    ORIGINAL_PAYMENT_TO_OTHER_TRUST,
+    `${ORIGINAL_PAYMENT_TO_OTHER_TRUST}${furtherTrustLimit}`
+  );
+  next = next.replace(
+    ORIGINAL_ESTABLISH_TRUST_POWER,
+    `${ORIGINAL_ESTABLISH_TRUST_POWER}${furtherTrustLimit}`
+  );
+
+  if (
+    settings.exclude_spouses_and_partners ||
+    settings.beneficiary_generational_limit !== "all_descendants"
+  ) {
+    next = next.replace(
+      ORIGINAL_RETIREMENT_HEIRS,
+      `Should such Beneficiary pass away before the final distribution of the retirement fund benefit such retirement fund benefit allocated to them will devolve upon their heirs as indicated in their will and failing a valid will, in their heirs in terms of the law of intestate succession, provided that such devolution shall not cause any person to become a Beneficiary of this Trust unless that person qualifies as a Beneficiary under this Trust Deed${
+        settings.exclude_spouses_and_partners
+          ? ", and provided further that no spouse, former spouse, civil union partner or life partner shall so qualify by virtue of such succession unless independently named as a Beneficiary in this Trust Deed"
+          : ""
+      };`
+    );
+  }
+
+  return next;
+}
+
 export function deedValidation(trust: TrustRecord, parties: TrustParty[]) {
   const issues: string[] = [];
   const founders = parties.filter((party) => party.role_founder);
@@ -598,13 +873,32 @@ export function buildDeedHtml(trust: TrustRecord, parties: TrustParty[]) {
   );
   const donation = Number(trust.initial_donation || 100);
   const year = new Date().getFullYear();
+  const settings = deedRestrictionSettings(trust);
 
   let body = MASTER_DEED_BODY;
   body = body.replace("{{PARTY_BLOCK}}", partyBlock(founder, firstTrustees));
-  body = body.replace("{{CAPITAL_BENEFICIARIES}}", beneficiaryBlock(capital));
-  body = body.replace("{{CAPITAL_FALLBACK}}", fallbackClause(capital));
-  body = body.replace("{{INCOME_BENEFICIARIES}}", beneficiaryBlock(income, capital));
-  body = body.replace("{{INCOME_FALLBACK}}", fallbackClause(income));
+  body = body.replace(
+    "{{CAPITAL_BENEFICIARIES}}",
+    beneficiaryBlock(capital, [], settings)
+  );
+  body = body.replace(
+    "{{CAPITAL_FALLBACK}}",
+    `${fallbackClause(capital, settings)}${spouseExclusionClause(
+      settings,
+      "Capital"
+    )}`
+  );
+  body = body.replace(
+    "{{INCOME_BENEFICIARIES}}",
+    beneficiaryBlock(income, capital, settings)
+  );
+  body = body.replace(
+    "{{INCOME_FALLBACK}}",
+    `${fallbackClause(income, settings)}${spouseExclusionClause(
+      settings,
+      "Income"
+    )}`
+  );
   body = body.replace("{{INDEPENDENT_TRUSTEE_DEFINITION}}", independentDefinition(independentTrustees[0]));
   body = body.replace(
     "{{TRUST_NAME_CLAUSE}}",
@@ -624,6 +918,7 @@ export function buildDeedHtml(trust: TrustRecord, parties: TrustParty[]) {
     `<p class="signed-date">SIGNED at ____________________________ on this the ___ day of _____________________ ${year}.</p>`
   );
   body = body.replace("{{SIGNATURE_BLOCK}}", signatureBlock(founder, firstTrustees));
+  body = applyRestrictionClauses(body, settings);
 
   body = body.replaceAll("{{", "").replaceAll("}}", "");
 
